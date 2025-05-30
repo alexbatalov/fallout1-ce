@@ -1,6 +1,7 @@
 #include "game/game.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "game/actions.h"
@@ -17,6 +18,7 @@
 #include "game/fontmgr.h"
 #include "game/gconfig.h"
 #include "game/gdialog.h"
+#include "game/graphics_advanced.h"
 #include "game/gmemory.h"
 #include "game/gmouse.h"
 #include "game/gmovie.h"
@@ -56,6 +58,7 @@
 #include "plib/gnw/memory.h"
 #include "plib/gnw/svga.h"
 #include "plib/gnw/text.h"
+#include "render/vulkan_render.h"
 
 namespace fallout {
 
@@ -123,6 +126,24 @@ DB_DATABASE* master_db_handle;
 // 0x58CC1C
 DB_DATABASE* critter_db_handle;
 
+// Saves selected rendering backend into f1_res.ini when configuration files are enabled.
+static void save_render_backend(RenderBackend backend)
+{
+    const char* use_config = getenv("F1CE_USE_CONFIG_FILES");
+    if (use_config == NULL || strcmp(use_config, "1") != 0)
+        return;
+
+    Config cfg;
+    if (!config_init(&cfg))
+        return;
+
+    config_load(&cfg, "f1_res.ini", false);
+    const char* name = backend == RenderBackend::VULKAN_BATCH ? "VULKAN_BATCH" : "SDL";
+    config_set_string(&cfg, "MAIN", "RENDER_BACKEND", name);
+    config_save(&cfg, "f1_res.ini", false);
+    config_exit(&cfg);
+}
+
 // 0x43B080
 int game_init(const char* windowTitle, bool isMapper, int font, int flags, int argc, char** argv)
 {
@@ -149,8 +170,13 @@ int game_init(const char* windowTitle, bool isMapper, int font, int flags, int a
     video_options.fullscreen = true;
     video_options.scale = 1;
 
+    RenderBackend backend = RenderBackend::SDL;
+
+    const char* use_config = getenv("F1CE_USE_CONFIG_FILES");
+    bool load_res = use_config != NULL && strcmp(use_config, "1") == 0;
+
     Config resolutionConfig;
-    if (config_init(&resolutionConfig)) {
+    if (load_res && config_init(&resolutionConfig)) {
         if (config_load(&resolutionConfig, "f1_res.ini", false)) {
             int screenWidth;
             if (config_get_value(&resolutionConfig, "MAIN", "SCR_WIDTH", &screenWidth)) {
@@ -173,11 +199,54 @@ int game_init(const char* windowTitle, bool isMapper, int font, int flags, int a
                 video_options.width /= video_options.scale;
                 video_options.height /= video_options.scale;
             }
+
+            char* backendName;
+            if (config_get_string(&resolutionConfig, "MAIN", "RENDER_BACKEND", &backendName)) {
+                if (compat_stricmp(backendName, "VULKAN_BATCH") == 0) {
+                    backend = RenderBackend::VULKAN_BATCH;
+                }
+            }
+
+            graphics_advanced_load();
+            graphics_advanced_apply();
         }
         config_exit(&resolutionConfig);
+    } else {
+        graphics_advanced_load();
+        graphics_advanced_apply();
     }
 
-    initWindow(&video_options, flags);
+    const char* envWidth = getenv("F1CE_WIDTH");
+    if (envWidth != nullptr) {
+        video_options.width = std::max(atoi(envWidth), 640);
+    }
+
+    const char* envHeight = getenv("F1CE_HEIGHT");
+    if (envHeight != nullptr) {
+        video_options.height = std::max(atoi(envHeight), 480);
+    }
+
+    const char* envWindowed = getenv("F1CE_WINDOWED");
+    if (envWindowed != nullptr) {
+        video_options.fullscreen = strcmp(envWindowed, "1") != 0;
+    }
+
+    const char* envBackend2 = getenv("F1CE_RENDER_BACKEND");
+    if (envBackend2 != nullptr && compat_stricmp(envBackend2, "VULKAN_BATCH") == 0) {
+        backend = RenderBackend::VULKAN_BATCH;
+    }
+
+    const char* envBackend = getenv("FALLOUT_RENDER_BACKEND");
+    if (envBackend != nullptr && compat_stricmp(envBackend, "VULKAN_BATCH") == 0) {
+        backend = RenderBackend::VULKAN_BATCH;
+    }
+
+    if (backend == RenderBackend::VULKAN_BATCH && !vulkan_is_available()) {
+        backend = RenderBackend::SDL;
+        save_render_backend(backend);
+    }
+
+    initWindow(&video_options, flags, backend);
     palette_init();
 
     if (!game_in_mapper) {

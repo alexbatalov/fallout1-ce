@@ -20,8 +20,29 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
 set(CMAKE_CXX_EXTENSIONS NO)
 
+enable_testing()
+
 option(ASAN "Enable address sanitizer" OFF)
 option(UBSAN "Enable undefined behaviour sanitizer" OFF)
+
+# Compile GLSL shaders to SPIR-V
+find_program(GLSLANG_VALIDATOR glslangValidator)
+set(SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
+set(SHADER_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+file(GLOB SHADER_SRC "${SHADER_DIR}/*.vert" "${SHADER_DIR}/*.frag")
+set(SPIRV_OUTPUTS)
+foreach(SHADER ${SHADER_SRC})
+    get_filename_component(FILE_NAME ${SHADER} NAME)
+    set(SPIRV ${SHADER_OUT_DIR}/${FILE_NAME}.spv)
+    add_custom_command(
+        OUTPUT ${SPIRV}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_OUT_DIR}
+        COMMAND ${GLSLANG_VALIDATOR} -V ${SHADER} -o ${SPIRV}
+        DEPENDS ${SHADER}
+    )
+    list(APPEND SPIRV_OUTPUTS ${SPIRV})
+endforeach()
+add_custom_target(shaders ALL DEPENDS ${SPIRV_OUTPUTS})
 
 if (ANDROID)
     add_library(${EXECUTABLE_NAME} SHARED)
@@ -38,7 +59,8 @@ if(UBSAN)
     target_link_options(${EXECUTABLE_NAME} PUBLIC "-fsanitize=undefined")
 endif()
 
-target_include_directories(${EXECUTABLE_NAME} PUBLIC src)
+target_include_directories(${EXECUTABLE_NAME} PUBLIC src external/VMA/include)
+target_compile_definitions(${EXECUTABLE_NAME} PUBLIC VMA_STATIC_VULKAN_FUNCTIONS=0)
 
 target_sources(${EXECUTABLE_NAME} PUBLIC
     "src/game/actions.cc"
@@ -179,6 +201,8 @@ target_sources(${EXECUTABLE_NAME} PUBLIC
     "src/game/worldmap_walkmask.h"
     "src/game/worldmap.cc"
     "src/game/worldmap.h"
+    "src/game/graphics_advanced.cc"
+    "src/game/graphics_advanced.h"
     "src/int/audio.cc"
     "src/int/audio.h"
     "src/int/audiof.cc"
@@ -270,6 +294,20 @@ target_sources(${EXECUTABLE_NAME} PUBLIC
     "src/pointer_registry.h"
     "src/plib/gnw/touch.cc"
     "src/plib/gnw/touch.h"
+    "src/render/render.cc"
+    "src/render/vulkan_memory_manager.cc"
+    "src/render/vulkan_render.cc"
+    "src/render/vulkan_debugger.cc"
+    "src/render/vulkan_thread_manager.cc"
+    "src/render/vulkan_texture_manager.cc"
+    "src/render/vulkan_capabilities.cc"
+    "src/render/post_processor.cc"
+    "src/graphics/vulkan/MemoryAllocator.cpp"
+    "src/graphics/vulkan/MemoryAllocator.hpp"
+    "src/graphics/vulkan/PipelineCache.cpp"
+    "src/graphics/vulkan/PipelineCache.hpp"
+    "src/graphics/vulkan/SpriteBatch.cpp"
+    "src/graphics/vulkan/SpriteBatch.hpp"
 )
 
 if(IOS)
@@ -359,6 +397,11 @@ target_link_libraries(${EXECUTABLE_NAME} fpattern::fpattern)
 
 target_link_libraries(${EXECUTABLE_NAME} ${SDL2_LIBRARIES})
 target_include_directories(${EXECUTABLE_NAME} PRIVATE ${SDL2_INCLUDE_DIRS})
+
+find_package(Vulkan REQUIRED)
+target_link_libraries(${EXECUTABLE_NAME} Vulkan::Vulkan)
+
+add_subdirectory(tests)
 
 if(APPLE)
     if(IOS)
