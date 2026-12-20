@@ -1123,11 +1123,13 @@ void GNW95_process_message()
                 break;
             case SDL_WINDOWEVENT_FOCUS_GAINED:
                 GNW95_isActive = true;
+                dxinput_set_mouse_captured(true);
                 win_refresh_all(&scr_size);
                 audioEngineResume();
                 break;
             case SDL_WINDOWEVENT_FOCUS_LOST:
                 GNW95_isActive = false;
+                dxinput_set_mouse_captured(false);
                 audioEnginePause();
                 break;
             }

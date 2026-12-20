@@ -27,6 +27,7 @@ bool dxinput_acquire_keyboard();
 bool dxinput_unacquire_keyboard();
 bool dxinput_flush_keyboard_buffer();
 bool dxinput_read_keyboard_buffer(KeyboardData* keyboardData);
+void dxinput_set_mouse_captured(bool captured);
 
 void handleMouseEvent(SDL_Event* event);
 
